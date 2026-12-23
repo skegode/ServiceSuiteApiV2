@@ -23,7 +23,7 @@ namespace ServiceSuiteApiV2
             _httpClientFactory = httpClientFactory;
         }
 
-        public async Task<(bool Success, string Message)> InitiateStkPushAsync(int loanId, int borrowerId, decimal amount, int requestingEntityId)
+        public async Task<(bool Success, string Message)> InitiateStkPushAsync(int loanId, int borrowerId, decimal amount, int requestingEntityId, string? phoneNumber = null)
         {
             if (amount <= 0) return (false, "Amount must be greater than zero.");
 
@@ -76,7 +76,11 @@ namespace ServiceSuiteApiV2
             var token = await GetTokenAsync(baseUrl, consumerKey, consumerSecret);
             if (string.IsNullOrEmpty(token)) return (false, "Failed to obtain OAuth token from Safaricom ET.");
 
-            string phone = NormalizePhone(loan.AccountNo);
+            // The prompt can be sent to someone other than the borrower (e.g. a relative paying on
+            // their behalf) — phoneNumber is editable per request. AccountReference always stays the
+            // borrower's own AccountNo regardless, since that's what identifies whose account this is;
+            // crediting itself doesn't depend on either value (see StkEthiopiaRequests.BorrowerId/LoanId).
+            string phone = !string.IsNullOrWhiteSpace(phoneNumber) ? NormalizePhone(phoneNumber) : NormalizePhone(loan.AccountNo);
             string accountRef = loan.AccountNo.Length > 12 ? loan.AccountNo[..12] : loan.AccountNo;
             string timestamp = DateTime.UtcNow.AddHours(3).ToString("yyyyMMddHHmmss"); // EAT
             string password = StkPassword(shortCode, passkey, timestamp);

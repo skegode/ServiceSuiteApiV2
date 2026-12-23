@@ -34,7 +34,7 @@ public class EthiopiaPaymentsController : ControllerBase
         if (request.LoanId <= 0 && request.BorrowerId <= 0)
             return BadRequest(new ApiResponse<string> { Success = false, Message = "LoanId or BorrowerId is required." });
 
-        var (success, message) = await _ethiopiaStkService.InitiateStkPushAsync(request.LoanId, request.BorrowerId, request.Amount, UserEntityId);
+        var (success, message) = await _ethiopiaStkService.InitiateStkPushAsync(request.LoanId, request.BorrowerId, request.Amount, UserEntityId, request.PhoneNumber);
 
         if (!success)
             return StatusCode(500, new ApiResponse<string> { Success = false, Message = message });

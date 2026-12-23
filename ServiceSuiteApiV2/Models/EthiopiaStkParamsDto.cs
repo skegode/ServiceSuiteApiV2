@@ -15,5 +15,11 @@ namespace ServiceSuiteApiV2.Models
         public int LoanId { get; set; }
         public int BorrowerId { get; set; }
         public decimal Amount { get; set; }
+
+        // Who gets the prompt — editable per request (e.g. a relative paying on the borrower's
+        // behalf). Falls back to the borrower's own AccountNo when not supplied. The account
+        // reference shown on the prompt, and which borrower/loan the payment is credited to, is
+        // always the borrower's own AccountNo/BorrowerId regardless of this value.
+        public string? PhoneNumber { get; set; }
     }
 }
