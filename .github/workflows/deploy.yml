@@ -37,9 +37,11 @@ jobs:
   deploy:
     needs: build
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
+    # Runs directly on the target IIS box (self-hosted runner installed there) since GitHub's
+    # cloud runners can't reach this server's SSH port through its firewall. No SSH/SCP needed:
+    # the deploy script just runs locally.
+    runs-on: [self-hosted, servicesuite-228]
     env:
-      SSHPASS: ${{ secrets.DEPLOY_PASSWORD }}
       SITE_PATH: ${{ secrets.DEPLOY_SITE_PATH }}
       APP_POOL: ${{ secrets.DEPLOY_APP_POOL }}
       SITE_URL: ${{ secrets.DEPLOY_SITE_URL }}
@@ -50,38 +52,28 @@ jobs:
         with:
           name: serviceSuiteApiV2
 
-      - name: Prepare SSH
-        run: |
-          sudo apt-get update -qq > /dev/null && sudo apt-get install -y -qq sshpass > /dev/null
-          mkdir -p ~/.ssh
-          echo "${{ secrets.DEPLOY_KNOWN_HOSTS }}" > ~/.ssh/known_hosts
-          chmod 600 ~/.ssh/known_hosts
-
-      - name: Upload package
-        run: |
-          PKG="serviceSuiteApiV2-${{ github.run_id }}.tgz"
-          echo "PKG=$PKG" >> $GITHUB_ENV
-          for i in 1 2 3; do
-            sshpass -e scp -P "${{ secrets.DEPLOY_PORT }}" -o ConnectTimeout=30 -o PubkeyAuthentication=no \
-              serviceSuiteApiV2.tgz ".github/deploy/deploy.ps1" "${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }}:C:/deploy/" && break
-            echo "upload attempt $i failed; retrying"; sleep 20
-            [ $i = 3 ] && exit 1
-          done
-          sshpass -e ssh -p "${{ secrets.DEPLOY_PORT }}" -o PubkeyAuthentication=no "${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }}" \
-            "move /Y C:\\deploy\\serviceSuiteApiV2.tgz C:\\deploy\\$PKG"
-
       - name: Deploy
+        shell: pwsh
         run: |
-          sshpass -e ssh -p "${{ secrets.DEPLOY_PORT }}" -o ConnectTimeout=30 -o PubkeyAuthentication=no "${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }}" \
-            "powershell -NoProfile -ExecutionPolicy Bypass -File C:\\deploy\\deploy.ps1 -Package C:\\deploy\\$PKG -SitePath $SITE_PATH -AppPool $APP_POOL"
+          New-Item -ItemType Directory -Path 'C:\deploy' -Force | Out-Null
+          $pkg = "C:\deploy\serviceSuiteApiV2-${{ github.run_id }}.tgz"
+          Copy-Item '.\serviceSuiteApiV2.tgz' $pkg -Force
+          & powershell -NoProfile -ExecutionPolicy Bypass -File '.github\deploy\deploy.ps1' -Package $pkg -SitePath "$env:SITE_PATH" -AppPool "$env:APP_POOL"
 
       - name: Health check
+        shell: pwsh
         run: |
-          sleep 10
-          for i in 1 2 3 4 5 6; do
-            code=$(curl -sk -o /dev/null -w '%{http_code}' --max-time 60 "$SITE_URL" || echo 000)
-            echo "attempt $i: HTTP $code"
-            [ "$code" != "000" ] && [ "$code" != "502" ] && [ "$code" != "503" ] && exit 0
-            sleep 15
-          done
-          echo "Site not healthy after deploy - restore from C:\\deploy\\$APP_POOL-<timestamp>\\backup"; exit 1
+          Start-Sleep -Seconds 10
+          for ($i = 1; $i -le 6; $i++) {
+            try {
+              $resp = Invoke-WebRequest -Uri $env:SITE_URL -SkipCertificateCheck -TimeoutSec 60 -UseBasicParsing
+              $code = $resp.StatusCode
+            } catch {
+              $code = if ($_.Exception.Response) { [int]$_.Exception.Response.StatusCode } else { 0 }
+            }
+            Write-Host "attempt $i`: HTTP $code"
+            if ($code -ne 0 -and $code -ne 502 -and $code -ne 503) { exit 0 }
+            Start-Sleep -Seconds 15
+          }
+          Write-Host "Site not healthy after deploy - restore from C:\deploy\$env:APP_POOL-<timestamp>\backup"
+          exit 1
