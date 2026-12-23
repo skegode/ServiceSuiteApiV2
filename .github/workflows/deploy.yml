@@ -53,26 +53,22 @@ jobs:
           name: serviceSuiteApiV2
 
       - name: Deploy
-        shell: pwsh
+        shell: powershell
         run: |
           New-Item -ItemType Directory -Path 'C:\deploy' -Force | Out-Null
           $pkg = "C:\deploy\serviceSuiteApiV2-${{ github.run_id }}.tgz"
           Copy-Item '.\serviceSuiteApiV2.tgz' $pkg -Force
           & powershell -NoProfile -ExecutionPolicy Bypass -File '.github\deploy\deploy.ps1' -Package $pkg -SitePath "$env:SITE_PATH" -AppPool "$env:APP_POOL"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Health check
-        shell: pwsh
+        shell: powershell
         run: |
           Start-Sleep -Seconds 10
           for ($i = 1; $i -le 6; $i++) {
-            try {
-              $resp = Invoke-WebRequest -Uri $env:SITE_URL -SkipCertificateCheck -TimeoutSec 60 -UseBasicParsing
-              $code = $resp.StatusCode
-            } catch {
-              $code = if ($_.Exception.Response) { [int]$_.Exception.Response.StatusCode } else { 0 }
-            }
+            $code = & curl.exe -sk -o NUL -w '%{http_code}' --max-time 60 $env:SITE_URL
             Write-Host "attempt $i`: HTTP $code"
-            if ($code -ne 0 -and $code -ne 502 -and $code -ne 503) { exit 0 }
+            if ($code -ne '000' -and $code -ne '502' -and $code -ne '503') { exit 0 }
             Start-Sleep -Seconds 15
           }
           Write-Host "Site not healthy after deploy - restore from C:\deploy\$env:APP_POOL-<timestamp>\backup"
