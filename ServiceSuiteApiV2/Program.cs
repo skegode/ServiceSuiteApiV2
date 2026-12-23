@@ -128,6 +128,7 @@ builder.Services.AddHttpClient();
 builder.Services.AddScoped<ServiceSuiteApiV2.Controllers.ILoanService, ServiceSuiteApiV2.LoanService>();
 builder.Services.AddScoped<ServiceSuiteApiV2.IAuthService, ServiceSuiteApiV2.AuthService>();
 builder.Services.AddScoped<ServiceSuiteApiV2.IStkService, ServiceSuiteApiV2.StkService>();
+builder.Services.AddScoped<ServiceSuiteApiV2.IEthiopiaStkService, ServiceSuiteApiV2.EthiopiaStkService>();
 builder.Services.AddScoped<ServiceSuiteApiV2.ISmsService, ServiceSuiteApiV2.SmsService>();
 builder.Services.AddScoped<ServiceSuiteApiV2.Services.IFraudService, ServiceSuiteApiV2.Services.FraudService>();
 builder.Services.AddScoped<ServiceSuiteApiV2.Services.ISpinWebhookPersistenceService, ServiceSuiteApiV2.Services.SpinWebhookPersistenceService>();

@@ -45,7 +45,9 @@ namespace ServiceSuiteApiV2
                           AND ls.amounttopay > 0
                      THEN ls.amounttopay ELSE 0 END)                      AS Arrears,
             DATEDIFF(DAY, MIN(ls.ExpectedDueDate), GETDATE())             AS DaysInArrears,
-            SUM(ls.amounttopay)                                           AS OutsourcedAmount
+            SUM(CASE WHEN ls.ExpectedDueDate <= CAST(GETDATE() AS DATE)
+                          AND ls.amounttopay > 0
+                     THEN ls.amounttopay ELSE 0 END)                      AS OutsourcedAmount
             """;
 
         private const string LoanJoins = """

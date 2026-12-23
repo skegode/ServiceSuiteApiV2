@@ -1,0 +1,87 @@
+name: Build and deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch: {}
+
+concurrency:
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '9.0.x'
+
+      - name: Publish
+        run: dotnet publish ServiceSuiteApiV2/ServiceSuiteApiV2.csproj -c Release -o publish --nologo
+
+      - name: Strip server-side config from package
+        shell: pwsh
+        run: |
+          Get-ChildItem publish -File | Where-Object { $_.Name -like 'appsettings*.json' -or $_.Name -in 'web.config','App.Config' -or $_.Name -like '*.dll.config' } | Remove-Item -Verbose
+          tar -czf serviceSuiteApiV2.tgz -C publish .
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: serviceSuiteApiV2
+          path: serviceSuiteApiV2.tgz
+          retention-days: 14
+
+  deploy:
+    needs: build
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    env:
+      SSHPASS: ${{ secrets.DEPLOY_PASSWORD }}
+      SITE_PATH: ${{ secrets.DEPLOY_SITE_PATH }}
+      APP_POOL: ${{ secrets.DEPLOY_APP_POOL }}
+      SITE_URL: ${{ secrets.DEPLOY_SITE_URL }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: serviceSuiteApiV2
+
+      - name: Prepare SSH
+        run: |
+          sudo apt-get update -qq > /dev/null && sudo apt-get install -y -qq sshpass > /dev/null
+          mkdir -p ~/.ssh
+          echo "${{ secrets.DEPLOY_KNOWN_HOSTS }}" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/known_hosts
+
+      - name: Upload package
+        run: |
+          PKG="serviceSuiteApiV2-${{ github.run_id }}.tgz"
+          echo "PKG=$PKG" >> $GITHUB_ENV
+          for i in 1 2 3; do
+            sshpass -e scp -P "${{ secrets.DEPLOY_PORT }}" -o ConnectTimeout=30 -o PubkeyAuthentication=no \
+              serviceSuiteApiV2.tgz ".github/deploy/deploy.ps1" "${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }}:C:/deploy/" && break
+            echo "upload attempt $i failed; retrying"; sleep 20
+            [ $i = 3 ] && exit 1
+          done
+          sshpass -e ssh -p "${{ secrets.DEPLOY_PORT }}" -o PubkeyAuthentication=no "${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }}" \
+            "move /Y C:\\deploy\\serviceSuiteApiV2.tgz C:\\deploy\\$PKG"
+
+      - name: Deploy
+        run: |
+          sshpass -e ssh -p "${{ secrets.DEPLOY_PORT }}" -o ConnectTimeout=30 -o PubkeyAuthentication=no "${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }}" \
+            "powershell -NoProfile -ExecutionPolicy Bypass -File C:\\deploy\\deploy.ps1 -Package C:\\deploy\\$PKG -SitePath $SITE_PATH -AppPool $APP_POOL"
+
+      - name: Health check
+        run: |
+          sleep 10
+          for i in 1 2 3 4 5 6; do
+            code=$(curl -sk -o /dev/null -w '%{http_code}' --max-time 60 "$SITE_URL" || echo 000)
+            echo "attempt $i: HTTP $code"
+            [ "$code" != "000" ] && [ "$code" != "502" ] && [ "$code" != "503" ] && exit 0
+            sleep 15
+          done
+          echo "Site not healthy after deploy - restore from C:\\deploy\\$APP_POOL-<timestamp>\\backup"; exit 1

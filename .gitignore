@@ -3,3 +3,4 @@ bin/
 obj/
 **/appsettings.json
 **/appsettings.*.json
+publish_out/
