@@ -89,5 +89,11 @@ namespace ServiceSuiteApiV2.Controllers
         /// BorrowDate and TransactionRef (used to import loan history for a borrower).
         /// </summary>
         Task<HistoryLoanResultDto> AddHistoryLoanAsync(HistoryLoanRequest request);
+
+        /// <summary>
+        /// Returns the most recent SunKing solar unlock keycodes issued across a borrower's
+        /// loans (matched by phone, national ID, or borrower ID), newest first.
+        /// </summary>
+        Task<List<SolarKeycodeDto>> GetRecentSolarKeycodesAsync(string entityId, string search, int top = 5);
     }
 }

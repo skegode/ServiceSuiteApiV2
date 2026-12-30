@@ -207,6 +207,22 @@ public class LoansController : ControllerBase
         return Ok(new ApiResponse<BorrowerDto> { Success = true, Data = result });
     }
 
+    [HttpGet("borrower/solar-keycodes")]
+    public async Task<IActionResult> GetRecentSolarKeycodes([FromQuery] string search, [FromQuery] int top = 5)
+    {
+        if (string.IsNullOrWhiteSpace(search))
+            return BadRequest(new ApiResponse<List<SolarKeycodeDto>> { Success = false, Message = "search parameter is required." });
+
+        var result = await _loanService.GetRecentSolarKeycodesAsync(UserEntityId, search.Trim(), top);
+
+        return Ok(new ApiResponse<List<SolarKeycodeDto>>
+        {
+            Success = true,
+            Message = $"{result.Count} keycode(s) found.",
+            Data = result
+        });
+    }
+
     [HttpGet("borrower/profile")]
     public async Task<IActionResult> GetClientProfile([FromQuery] string search)
     {

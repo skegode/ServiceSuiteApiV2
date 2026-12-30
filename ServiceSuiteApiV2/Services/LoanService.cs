@@ -755,6 +755,38 @@ namespace ServiceSuiteApiV2
             return result;
         }
 
+        public async Task<List<SolarKeycodeDto>> GetRecentSolarKeycodesAsync(string entityId, string search, int top = 5)
+        {
+            if (!TryParseOrgId(entityId, out int orgId))
+                return new List<SolarKeycodeDto>();
+
+            const string sql = """
+                SELECT TOP (@Top)
+                    CAST(st.LoanId AS NVARCHAR)   AS LoanId,
+                    ISNULL(st.DeviceSerial, '')    AS DeviceSerial,
+                    ISNULL(st.Keycode, '')          AS Keycode,
+                    ISNULL(st.NoOfDays, 0)          AS NoOfDays,
+                    ISNULL(st.Amount, 0)            AS Amount,
+                    st.RequestDate                  AS RequestDate,
+                    st.ProcessedDate                AS ProcessedDate,
+                    CAST(ISNULL(st.IsProcessed, 0) AS BIT) AS IsProcessed,
+                    ISNULL(st.CompletionMessage, '') AS CompletionMessage
+                FROM SolarTokenRequest st
+                INNER JOIN Loans     l ON l.id       = st.LoanId
+                INNER JOIN Borrowers b ON b.ID        = l.BorrowerId
+                WHERE st.EntityId = @EntityId
+                  AND (b.PhoneNumber = @Search
+                    OR b.NationalID  = @Search
+                    OR CAST(b.ID AS NVARCHAR) = @Search)
+                ORDER BY st.RequestDate DESC
+                """;
+
+            await using var conn = new SqlConnection(ConnectionString);
+            var rows = await conn.QueryAsync<SolarKeycodeDto>(sql,
+                new { Top = top, EntityId = orgId, Search = search });
+            return rows.AsList();
+        }
+
         private static HistoryLoanResultDto Declined(string errorCode, string message) => new()
         {
             Success = false,
